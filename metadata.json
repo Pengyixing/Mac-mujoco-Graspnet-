@@ -1,0 +1,5 @@
+{
+  "name": "MuJoCo GraspNet Visualizer",
+  "description": "A web-based digital twin and interactive guide for setting up and visualizing robotic grasping with MuJoCo and GraspNet on macOS.",
+  "requestFramePermissions": []
+}
