@@ -129,7 +129,8 @@ const RobotArm: React.FC<RobotArmProps> = ({ jointState, setJointState, showGras
     
     // Gripper Animation
     const gripperState = jointState.gripper; 
-    const currentPos = THREE.MathUtils.lerp(0.04, 0.0, gripperState); // Open width vs Closed
+    // Increased max width to 0.07 (Total 14cm) for larger objects
+    const currentPos = THREE.MathUtils.lerp(0.07, 0.0, gripperState); 
     
     // Fingers move inwards
     if (fingerLeftRef.current) fingerLeftRef.current.position.z = THREE.MathUtils.lerp(fingerLeftRef.current.position.z, currentPos, t);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Layout, BookOpen, MessageSquare, Menu, Github } from 'lucide-react';
 import Scene from './components/Scene';
 import ControlPanel from './components/ControlPanel';
@@ -9,12 +9,13 @@ import { AppTab, JointState, SimulationStatus, GraspPose } from './types';
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AppTab>(AppTab.SIMULATION);
   const [simulationStatus, setSimulationStatus] = useState<SimulationStatus>(SimulationStatus.IDLE);
+  // Initial state: gripper is 1 (Closed)
   const [jointState, setJointState] = useState<JointState>({
     base: 0,
     shoulder: 0.5,
     elbow: -1.0,
     wrist: 0,
-    gripper: 0
+    gripper: 1 
   });
   const [grasps, setGrasps] = useState<GraspPose[]>([]);
   const [showGrasps, setShowGrasps] = useState(false);
@@ -22,18 +23,72 @@ const App: React.FC = () => {
   // Track the target for IK
   const [ikTarget, setIkTarget] = useState<[number, number, number] | null>(null);
 
-  // Keyboard controls for Gripper
+  // --- Gripper Control Logic ---
+  const keysPressed = useRef<{ c: boolean; v: boolean }>({ c: false, v: false });
+  // Ref to track if gripper is physically blocked by an object
+  const gripperBlockedRef = useRef<boolean>(false);
+  
+  const lastUpdateRef = useRef<number>(0);
+  const animationFrameRef = useRef<number>(0);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'c') {
-        setJointState(prev => ({
-          ...prev,
-          gripper: prev.gripper > 0.5 ? 0 : 1 // Toggle gripper
-        }));
-      }
+      const key = e.key.toLowerCase();
+      if (key === 'c') keysPressed.current.c = true;
+      if (key === 'v') keysPressed.current.v = true;
     };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (key === 'c') keysPressed.current.c = false;
+      if (key === 'v') keysPressed.current.v = false;
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+
+    // Animation Loop for smooth gripper movement
+    const updateGripper = (time: number) => {
+      const delta = (time - lastUpdateRef.current) / 1000; // seconds
+      lastUpdateRef.current = time;
+
+      // Rate: 0 to 1 in 2 seconds => 0.5 units per second
+      const RATE = 0.5; 
+
+      if (keysPressed.current.c || keysPressed.current.v) {
+        setJointState(prev => {
+          let newValue = prev.gripper;
+          
+          if (keysPressed.current.c) {
+            // Opening (towards 0) - Opening is always allowed
+            newValue = Math.max(0, newValue - RATE * delta);
+          }
+          
+          if (keysPressed.current.v) {
+            // Closing (towards 1) - Only allow if NOT blocked
+            if (!gripperBlockedRef.current) {
+               newValue = Math.min(1, newValue + RATE * delta);
+            }
+          }
+          
+          if (newValue !== prev.gripper) {
+            return { ...prev, gripper: newValue };
+          }
+          return prev;
+        });
+      }
+
+      animationFrameRef.current = requestAnimationFrame(updateGripper);
+    };
+
+    lastUpdateRef.current = performance.now();
+    animationFrameRef.current = requestAnimationFrame(updateGripper);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      cancelAnimationFrame(animationFrameRef.current);
+    };
   }, []);
 
   const handleDetectGrasp = () => {
@@ -53,10 +108,11 @@ const App: React.FC = () => {
   };
 
   const handleReset = () => {
-    setJointState({ base: 0, shoulder: 0.5, elbow: -1.0, wrist: 0, gripper: 0 });
+    setJointState({ base: 0, shoulder: 0.5, elbow: -1.0, wrist: 0, gripper: 1 });
     setShowGrasps(false);
     setSimulationStatus(SimulationStatus.IDLE);
     setIkTarget(null);
+    gripperBlockedRef.current = false;
   };
 
   const toggleMouseControl = () => {
@@ -124,7 +180,8 @@ const App: React.FC = () => {
                 showGrasps={showGrasps} 
                 isMouseControl={simulationStatus === SimulationStatus.MOUSE_CONTROL}
                 onTargetMove={setIkTarget}
-                targetPos={ikTarget} // Passes the calculated target back down
+                targetPos={ikTarget} 
+                gripperBlocked={gripperBlockedRef} // Pass Ref to Scene
               />
               
               {/* Overlay Badge */}
@@ -144,7 +201,7 @@ const App: React.FC = () => {
                 )}
                 {simulationStatus === SimulationStatus.MOUSE_CONTROL && (
                    <div className="bg-black/60 backdrop-blur text-xs text-white px-2 py-1 rounded border border-gray-700/50">
-                      Press 'C' to toggle Gripper
+                      Hold 'C' to Open | Hold 'V' to Close
                    </div>
                 )}
               </div>
